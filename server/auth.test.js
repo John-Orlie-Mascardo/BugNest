@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { once } = require('node:events');
@@ -15,6 +16,7 @@ if (testDatabaseUrl === process.env.DATABASE_URL) {
 }
 
 process.env.DATABASE_URL = testDatabaseUrl; // Set the database URL to the test database URL
+process.env.JWT_SECRET = 'test-jwt-secret-for-auth-tests';
 
 const pool = require('./db'); // Import the database connection pool from the db.js file
 const app = require('./index'); // Import the Express application from the index.js file
@@ -53,6 +55,68 @@ async function register(body) { // Helper function to send a POST request to the
   });
   return { response, body: await response.json() };
 }
+
+async function login(body) { // Helper function to send a POST request to the /auth/login endpoint with the provided request body
+  const response = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { response, body: await response.json() };
+}
+
+test('logs in with a valid password and returns a signed JWT', async () => { // Test that a user can log in with a valid password and receive a signed JWT
+  const credentials = {
+    email: 'login-user@example.com',
+    password: 'long-enough-password',
+  };
+  const { body: registeredUser } = await register(credentials);
+
+  const { response, body } = await login(credentials);
+  assert.equal(response.status, 200);
+  assert.equal(typeof body.token, 'string');
+
+  const [encodedHeader, encodedPayload, signature] = body.token.split('.');
+  assert.equal(JSON.parse(Buffer.from(encodedHeader, 'base64url').toString()).alg, 'HS256');
+  const signingKey = await crypto.webcrypto.subtle.importKey(
+    'raw',
+    Buffer.from(process.env.JWT_SECRET),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['verify'],
+  );
+  assert.equal(await crypto.webcrypto.subtle.verify(
+    'HMAC',
+    signingKey,
+    Buffer.from(signature, 'base64url'),
+    Buffer.from(`${encodedHeader}.${encodedPayload}`),
+  ), true);
+
+  const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString());
+  assert.equal(payload.sub, String(registeredUser.id));
+  assert.equal(payload.email, credentials.email);
+  assert.equal(payload.role, registeredUser.role);
+  assert.ok(payload.exp > Math.floor(Date.now() / 1000));
+});
+
+test('returns the same unauthorized response for an incorrect password and unknown email', async () => { // Test that the login endpoint returns the same unauthorized response for an incorrect password and an unknown email address
+  const credentials = {
+    email: 'login-user@example.com',
+    password: 'long-enough-password',
+  };
+  await register(credentials);
+
+  const wrongPassword = await login({ ...credentials, password: 'incorrect-password' });
+  const unknownEmail = await login({
+    email: 'unknown-user@example.com',
+    password: credentials.password,
+  });
+
+  assert.equal(wrongPassword.response.status, 401);
+  assert.equal(unknownEmail.response.status, 401);
+  assert.deepEqual(wrongPassword.body, { error: 'Invalid email or password.' });
+  assert.deepEqual(unknownEmail.body, wrongPassword.body);
+});
 
 test('registers user with a hashed password and default role', async () => { // Test that a new user can be registered with a hashed password and default role
   const { response, body } = await register({
