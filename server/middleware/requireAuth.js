@@ -40,10 +40,9 @@ function requireAuth(req, res, next) { // Middleware function to require authent
     return res.status(401).json({ error: "Unauthorized" });
   }
   if (
-    payload.exp !== undefined &&
-    (typeof payload.exp !== "number" ||
-      !Number.isFinite(payload.exp) ||
-      Math.floor(Date.now() / 1000) >= payload.exp)
+    typeof payload.exp !== "number" ||
+    !Number.isFinite(payload.exp) ||
+    payload.exp <= Date.now() / 1000
   ) {
     return res.status(401).json({ error: "Unauthorized" });
   } //  Check if the header and payload are valid, returning a 401 Unauthorized response if not. Also check if the token has expired, returning a 401 Unauthorized response if it has.

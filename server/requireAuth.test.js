@@ -37,7 +37,11 @@ test("rejects malformed tokens and tokens with invalid signatures", async () => 
   assert.equal(malformedResponse.status, 401);
   assert.deepEqual(await malformedResponse.json(), { error: "Unauthorized" });
 
-  const token = await createToken({ sub: "user-id", role: "user" });
+  const token = await createToken({
+    sub: "user-id",
+    role: "user",
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  });
   const invalidSignature = `${token.slice(0, -1)}${token.endsWith("a") ? "b" : "a"}`;
   const signatureResponse = await fetch(baseUrl, {
     headers: { authorization: `Bearer ${invalidSignature}` },
@@ -46,7 +50,11 @@ test("rejects malformed tokens and tokens with invalid signatures", async () => 
   assert.deepEqual(await signatureResponse.json(), { error: "Unauthorized" });
 
   const wrongAlgorithm = await createToken(
-    { sub: "user-id", role: "user" },
+    {
+      sub: "user-id",
+      role: "user",
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    },
     { alg: "HS512", typ: "JWT" },
   );
   const algorithmResponse = await fetch(baseUrl, {
@@ -69,6 +77,26 @@ test("rejects expired tokens", async () => {
   assert.deepEqual(await response.json(), { error: "Unauthorized" });
 }); // Test that requests with expired tokens are rejected with a 401 Unauthorized response
 
+test("rejects tokens without an expiration claim", async () => {
+  const token = await createToken({ sub: "user-id", role: "user" });
+  const response = await fetch(baseUrl, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "Unauthorized" });
+}); // Test that a correctly signed token without exp is rejected
+
+test("rejects tokens with malformed expiration claims", async () => {
+  for (const exp of ["not-a-timestamp", null]) {
+    const token = await createToken({ sub: "user-id", role: "user", exp });
+    const response = await fetch(baseUrl, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "Unauthorized" });
+  }
+}); // Test that non-numeric exp claims receive the generic unauthorized response
+
 test("rejects tokens without string subject and role claims", async () => {
   const invalidPayloads = [
     { sub: 17, role: "user" },
@@ -85,7 +113,11 @@ test("rejects tokens without string subject and role claims", async () => {
 }); // Test that requests with tokens that have non-string subject and role claims are rejected with a 401 Unauthorized response
 
 test("sets the authenticated user and reaches the protected route", async () => {
-  const token = await createToken({ sub: "user-id", role: "admin" });
+  const token = await createToken({
+    sub: "user-id",
+    role: "admin",
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  });
   const response = await fetch(baseUrl, {
     headers: { authorization: `Bearer ${token}` },
   });

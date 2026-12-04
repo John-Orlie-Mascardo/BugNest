@@ -3,6 +3,9 @@ const bcrypt = require("bcryptjs");
 const crypto = require("node:crypto");
 const pool = require("../db");
 
+const DUMMY_PASSWORD_HASH =
+  "$2a$10$Lklx4ziAdGwwKYBrY7gHuupB9FocIkHJZ5xGtFAl4ZdBTGk5JFfU2";
+
 const router = express.Router();
 
 router.post("/login", async (req, res) => {
@@ -21,7 +24,11 @@ router.post("/login", async (req, res) => {
       [email],
     );
     const user = rows[0];
-    if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+    const passwordMatches = await bcrypt.compare(
+      password,
+      user ? user.password_hash : DUMMY_PASSWORD_HASH,
+    );
+    if (!user || !passwordMatches) {
       return res.status(401).json({ error: "Invalid email or password." });
     } // Check if the user exists and if the password matches the hashed password in the database, returning a 401 Unauthorized response if not
 
